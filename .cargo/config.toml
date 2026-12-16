@@ -1,0 +1,4 @@
+# Link against the Npcap SDK so the `pcap` crate finds wpcap.lib / Packet.lib.
+# SDK was unpacked to C:\npcap-sdk. Change this path if you move it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-L", "native=C:/npcap-sdk/Lib/x64"]

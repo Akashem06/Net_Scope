@@ -1,0 +1,17 @@
+[package]
+name = "netscope_core"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+# Live capture backend. Needs Npcap + the Npcap SDK installed (see CLAUDE.md).
+pcap-backend = ["dep:pcap", "dep:etherparse"]
+
+[dependencies]
+chrono = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+pcap = { version = "2", optional = true }
+etherparse = { version = "0.16", optional = true }

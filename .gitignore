@@ -1,0 +1,10 @@
+/target/
+data/
+*.pcap
+*.pcapng
+.env
+
+# Frontend (apps/desktop, added later)
+node_modules/
+.svelte-kit/
+apps/desktop/build/

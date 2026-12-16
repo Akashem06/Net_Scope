@@ -1,0 +1,17 @@
+[package]
+name = "cli"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "netscope"
+path = "src/main.rs"
+
+[features]
+default = ["pcap-backend"]
+pcap-backend = ["netscope_core/pcap-backend"]
+
+[dependencies]
+netscope_core = { path = "../core" }
+clap = { workspace = true }
+anyhow = { workspace = true }
