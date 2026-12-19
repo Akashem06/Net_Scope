@@ -14,5 +14,14 @@ cargo run -p cli -- capture --mock --count 3
 cargo test --workspace
 ```
 
-Live capture needs Npcap and the Npcap SDK (see `CLAUDE.md`), and lands behind the
-`pcap-backend` feature. Until then, `--mock` drives the whole pipeline.
+```
+cargo run -p cli -- interfaces                       # find your Wi-Fi / Ethernet adapter
+cargo run -p cli -- capture --interface "\Device\NPF_{...}"
+cargo run -p cli -- capture --file x.pcap --local 192.168.1.30
+```
+
+Live capture and replay need Npcap and the Npcap SDK (see `CLAUDE.md`). Each packet prints
+with what was parsed from it, ARP, DNS / mDNS, DHCP, SSDP or the TLS SNI hostname.
+
+- [Wireshark sample captures](https://wiki.wireshark.org/SampleCaptures), for `--file`
+- RFC 1035 (DNS), RFC 6762 (mDNS), RFC 2131 / 2132 (DHCP), RFC 6066 section 3 (SNI), RFC 826 (ARP)

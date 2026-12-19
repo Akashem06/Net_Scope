@@ -40,25 +40,28 @@ packet source (trait)  ->  parse  ->  state (devices, flows)  ->  clients
 ## Workspace layout
 
 ```
-crates/core/   model (Device, Flow, Endpoint, CapturedPacket), PacketSource, parsers, state
-crates/cli/    `netscope` binary: capture, interfaces, pcap export
-apps/desktop/  Tauri v2 + SvelteKit (static adapter) + TypeScript        [next phase]
+crates/core/   model (CapturedPacket, Observation, Device, Flow), PacketSource, parse/, state [next]
+crates/cli/    `netscope` binary: capture (live, --file, --mock), interfaces
+apps/desktop/  Tauri v2 + SvelteKit (static adapter) + TypeScript        [later]
 data/          local capture history and .pcap files - gitignored
 ```
 
 ## Stack
 
-Rust (stable, edition 2021). Live capture via `pcap` (Npcap on Windows) behind the
-`pcap-backend` feature, `etherparse` for frame parsing, `hickory-proto` for DNS,
-`tls-parser` for SNI, `rusqlite` (bundled) for history. Desktop is Tauri + SvelteKit,
+Rust (stable, edition 2021). Live capture and .pcap replay via `pcap` (Npcap on Windows)
+behind the `pcap-backend` feature, `etherparse` for Ethernet / ARP / IP / TCP / UDP slicing,
+`rusqlite` (bundled) for history. Application-layer parsers (DNS / mDNS, DHCP, SSDP, TLS
+SNI) are hand-rolled in `crates/core/src/parse/` on a bounds-checked `Reader`, as a
+learning choice, with proptest checks that hostile bytes never panic. Desktop is Tauri + SvelteKit,
 styled from the AKSuite design-system tokens, same as `financial_dashboard`.
 
 ## Platform note
 
-Capture needs **Npcap + the Npcap SDK** installed, and an elevated terminal to run.
-Build natively on Windows, not WSL: WSL2's NAT hides the real LAN, which is the whole
-thing we want to see. Until Npcap is installed, the `pcap-backend` feature is off and
-`netscope capture --mock` exercises the pipeline.
+Capture needs **Npcap + the Npcap SDK** installed (SDK path in `.cargo/config.toml`),
+and an elevated terminal if Npcap was installed in admin-only mode. Build natively on
+Windows, not WSL: WSL2's NAT hides the real LAN, which is the whole thing we want to see.
+The CLI enables `pcap-backend` by default. Build with `--no-default-features` on a machine
+without Npcap, and `netscope capture --mock` still exercises the pipeline.
 
 ## Commands
 

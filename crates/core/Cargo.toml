@@ -1,3 +1,10 @@
+# @file   Cargo.toml
+#
+#  @brief  Manifest for the net_scope capture engine crate
+#
+#  @date   2026-12-16
+#  @author Aryan Kashem
+
 [package]
 name = "netscope_core"
 version = "0.1.0"
@@ -5,13 +12,16 @@ edition = "2021"
 
 [features]
 default = []
-# Live capture backend. Needs Npcap + the Npcap SDK installed (see CLAUDE.md).
-pcap-backend = ["dep:pcap", "dep:etherparse"]
+# Live capture backend. Needs Npcap + the Npcap SDK installed (see CLAUDE.md)
+pcap-backend = ["dep:pcap"]
 
 [dependencies]
 chrono = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+etherparse = "0.21"
 
 pcap = { version = "2", optional = true }
-etherparse = { version = "0.16", optional = true }
+
+[dev-dependencies]
+proptest = "1"

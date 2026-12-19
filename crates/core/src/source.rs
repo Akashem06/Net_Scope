@@ -1,6 +1,15 @@
-//! Packet sources. A [`PacketSource`] yields parsed packets from some backend: a
-//! live network interface ([`PcapSource`], behind the `pcap-backend` feature) or a
-//! mock stream ([`MockSource`]) for development without capture hardware.
+/************************************************************************************************
+ * @file   source.rs
+ *
+ * @brief  Packet sources, live capture, file replay and a mock stream
+ *
+ * @date   2026-12-16
+ * @author Aryan Kashem
+ ************************************************************************************************/
+
+//! A [`PacketSource`] yields parsed packets from some backend. [`PcapSource`] reads a live
+//! interface or a .pcap file (behind the `pcap-backend` feature), [`MockSource`] replays a
+//! canned stream for development without capture hardware.
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::thread::sleep;
@@ -9,40 +18,46 @@ use std::time::Duration;
 use chrono::Utc;
 use thiserror::Error;
 
-use crate::model::{CapturedPacket, Direction, Endpoint, Protocol};
+use crate::model::{
+    ArpInfo, ArpOp, CapturedPacket, DhcpInfo, DhcpMsgType, Direction, DnsMessage, DnsRecord,
+    Endpoint, MacAddr, Observation, Protocol, RecordData, SsdpInfo,
+};
 
-/// Errors a packet source can raise.
+/// Errors a packet source can raise
 #[derive(Debug, Error)]
 pub enum CaptureError {
-    /// The underlying capture backend failed.
+    /// The underlying capture backend failed
     #[error("capture backend error: {0}")]
     Backend(String),
 }
 
-/// Result of pulling one packet from a source.
+/// Result of pulling one packet from a source
 pub type CaptureResult = Result<CapturedPacket, CaptureError>;
 
-/// A stream of parsed packets. Implementations block in [`PacketSource::next_packet`]
-/// until a packet is available and return `None` when the stream is exhausted.
+/// A stream of parsed packets
+///
+/// Implementations block in [`PacketSource::next_packet`] until a packet is available and
+/// return `None` when the stream is exhausted.
 pub trait PacketSource {
-    /// Name of the source, such as an interface name or `"mock"`.
+    /// Name of the source, such as an interface name, a file path or `"mock"`
     fn name(&self) -> &str;
 
-    /// Block until the next packet, or `None` when the stream ends.
+    /// Block until the next packet, or `None` when the stream ends
     fn next_packet(&mut self) -> Option<CaptureResult>;
 }
 
-/// A synthetic source that replays a small, realistic packet sequence on a delay.
-/// Lets the pipeline, CLI and UI run before the live backend exists.
+/// A synthetic source that replays a small, realistic packet sequence on a delay
 pub struct MockSource {
+    /// The canned packets
     packets: Vec<CapturedPacket>,
+    /// Index of the next packet to replay
     cursor: usize,
+    /// Pause between packets
     delay: Duration,
 }
 
 impl MockSource {
-    /// Build a mock source that waits `delay` between packets. A zero delay runs
-    /// flat out, which suits tests.
+    /// Build a mock source that waits `delay` between packets. Zero runs flat out, for tests
     pub fn new(delay: Duration) -> Self {
         Self {
             packets: canned_sequence(),
@@ -58,105 +73,202 @@ impl PacketSource for MockSource {
     }
 
     fn next_packet(&mut self) -> Option<CaptureResult> {
-        if self.cursor >= self.packets.len() {
-            return None;
-        }
+        let pkt = self.packets.get(self.cursor)?.clone();
         // Pace every packet after the first, so the stream looks live
         if self.cursor > 0 && !self.delay.is_zero() {
             sleep(self.delay);
         }
-        let pkt = self.packets[self.cursor].clone();
         self.cursor += 1;
         Some(Ok(pkt))
     }
 }
 
-/// A short, plausible capture: a DNS lookup, an HTTPS flow, OS telemetry, and two
-/// local device announcements. Enough to exercise rendering and classification.
+/// Build one canned packet stamped with the current time
+fn canned(
+    src: Endpoint,
+    dst: Endpoint,
+    protocol: Protocol,
+    length: u32,
+    direction: Direction,
+    src_mac: MacAddr,
+    observation: Option<Observation>,
+) -> CapturedPacket {
+    CapturedPacket {
+        timestamp: Utc::now(),
+        src,
+        dst,
+        protocol,
+        length,
+        direction,
+        src_mac: Some(src_mac),
+        hostname: None,
+        observation,
+    }
+}
+
+/// A short, plausible capture covering every observation kind
 fn canned_sequence() -> Vec<CapturedPacket> {
-    let me = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 52));
-    let router = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1));
-    let cdn = IpAddr::V4(Ipv4Addr::new(157, 240, 22, 35));
-    let ms = IpAddr::V4(Ipv4Addr::new(20, 190, 160, 14));
-    let mdns = IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251));
-    let ssdp = IpAddr::V4(Ipv4Addr::new(239, 255, 255, 250));
-    let chromecast = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 31));
-    let now = Utc::now();
+    let v4 = |a, b, c, d| IpAddr::V4(Ipv4Addr::new(a, b, c, d));
+    let ep = Endpoint::new;
+    let me = v4(192, 168, 1, 52);
+    let router = v4(192, 168, 1, 1);
+    let cdn = v4(157, 240, 22, 35);
+    let ms = v4(20, 190, 160, 14);
+    let cast = v4(192, 168, 1, 31);
+    let me_mac = MacAddr([0x02, 0, 0, 0, 0, 0x52]);
+    let router_mac = MacAddr([0x02, 0, 0, 0, 0, 0x01]);
+    let cast_mac = MacAddr([0xf4, 0xf5, 0xd8, 0x00, 0x8f, 0x02]);
+    let phone_mac = MacAddr([0x3c, 0x28, 0x6d, 0x01, 0x02, 0x03]);
+    let record = |name: &str, ttl, data| DnsRecord {
+        name: name.into(),
+        ttl,
+        data,
+    };
 
     vec![
-        CapturedPacket {
-            timestamp: now,
-            src: Endpoint::new(me, Some(54213)),
-            dst: Endpoint::new(router, Some(53)),
-            protocol: Protocol::Udp,
-            length: 74,
-            direction: Direction::Outbound,
-            hostname: Some("instagram.com".into()),
-        },
-        CapturedPacket {
-            timestamp: now,
-            src: Endpoint::new(router, Some(53)),
-            dst: Endpoint::new(me, Some(54213)),
-            protocol: Protocol::Udp,
-            length: 190,
-            direction: Direction::Inbound,
-            hostname: Some("instagram.com".into()),
-        },
-        CapturedPacket {
-            timestamp: now,
-            src: Endpoint::new(me, Some(51022)),
-            dst: Endpoint::new(cdn, Some(443)),
-            protocol: Protocol::Tcp,
-            length: 583,
-            direction: Direction::Outbound,
-            hostname: Some("instagram.com".into()),
-        },
-        CapturedPacket {
-            timestamp: now,
-            src: Endpoint::new(me, Some(49880)),
-            dst: Endpoint::new(ms, Some(443)),
-            protocol: Protocol::Tcp,
-            length: 517,
-            direction: Direction::Outbound,
-            hostname: Some("telemetry.microsoft.com".into()),
-        },
-        CapturedPacket {
-            timestamp: now,
-            src: Endpoint::new(chromecast, Some(5353)),
-            dst: Endpoint::new(mdns, Some(5353)),
-            protocol: Protocol::Udp,
-            length: 312,
-            direction: Direction::Broadcast,
-            hostname: Some("Chromecast-8f2.local".into()),
-        },
-        CapturedPacket {
-            timestamp: now,
-            src: Endpoint::new(router, Some(1900)),
-            dst: Endpoint::new(ssdp, Some(1900)),
-            protocol: Protocol::Udp,
-            length: 298,
-            direction: Direction::Broadcast,
-            hostname: Some("router.local".into()),
-        },
+        canned(
+            ep(me, Some(54213)),
+            ep(router, Some(53)),
+            Protocol::Udp,
+            74,
+            Direction::Outbound,
+            me_mac,
+            Some(Observation::Dns(DnsMessage {
+                is_response: false,
+                questions: vec!["instagram.com".into()],
+                records: vec![],
+            })),
+        ),
+        canned(
+            ep(router, Some(53)),
+            ep(me, Some(54213)),
+            Protocol::Udp,
+            190,
+            Direction::Inbound,
+            router_mac,
+            Some(Observation::Dns(DnsMessage {
+                is_response: true,
+                questions: vec!["instagram.com".into()],
+                records: vec![
+                    record(
+                        "instagram.com",
+                        300,
+                        RecordData::Cname("z-p42.instagram.com".into()),
+                    ),
+                    record(
+                        "z-p42.instagram.com",
+                        60,
+                        RecordData::A(Ipv4Addr::new(157, 240, 22, 35)),
+                    ),
+                ],
+            })),
+        ),
+        canned(
+            ep(me, Some(51022)),
+            ep(cdn, Some(443)),
+            Protocol::Tcp,
+            1514,
+            Direction::Outbound,
+            me_mac,
+            Some(Observation::TlsSni("instagram.com".into())),
+        ),
+        canned(
+            ep(me, Some(49880)),
+            ep(ms, Some(443)),
+            Protocol::Tcp,
+            583,
+            Direction::Outbound,
+            me_mac,
+            Some(Observation::TlsSni("v10.events.data.microsoft.com".into())),
+        ),
+        canned(
+            ep(router, None),
+            ep(me, None),
+            Protocol::Arp,
+            60,
+            Direction::Broadcast,
+            router_mac,
+            Some(Observation::Arp(ArpInfo {
+                op: ArpOp::Request,
+                sender_mac: router_mac,
+                sender_ip: Ipv4Addr::new(192, 168, 1, 1),
+                target_mac: MacAddr([0; 6]),
+                target_ip: Ipv4Addr::new(192, 168, 1, 52),
+            })),
+        ),
+        canned(
+            ep(cast, Some(5353)),
+            ep(v4(224, 0, 0, 251), Some(5353)),
+            Protocol::Udp,
+            312,
+            Direction::Broadcast,
+            cast_mac,
+            Some(Observation::Mdns(DnsMessage {
+                is_response: true,
+                questions: vec![],
+                records: vec![
+                    record(
+                        "_googlecast._tcp.local",
+                        120,
+                        RecordData::Ptr("Chromecast-8f2._googlecast._tcp.local".into()),
+                    ),
+                    record(
+                        "8f2.local",
+                        120,
+                        RecordData::A(Ipv4Addr::new(192, 168, 1, 31)),
+                    ),
+                ],
+            })),
+        ),
+        canned(
+            ep(router, Some(1900)),
+            ep(v4(239, 255, 255, 250), Some(1900)),
+            Protocol::Udp,
+            298,
+            Direction::Broadcast,
+            router_mac,
+            Some(Observation::Ssdp(SsdpInfo {
+                method: "NOTIFY".into(),
+                server: Some("Linux/5.4 UPnP/1.1 MiniUPnPd/2.2".into()),
+                target: Some("urn:schemas-upnp-org:device:InternetGatewayDevice:1".into()),
+                usn: None,
+                location: Some("http://192.168.1.1:5000/rootDesc.xml".into()),
+            })),
+        ),
+        canned(
+            ep(v4(0, 0, 0, 0), Some(68)),
+            ep(v4(255, 255, 255, 255), Some(67)),
+            Protocol::Udp,
+            342,
+            Direction::Broadcast,
+            phone_mac,
+            Some(Observation::Dhcp(DhcpInfo {
+                msg_type: Some(DhcpMsgType::Request),
+                client_mac: Some(phone_mac),
+                hostname: Some("Pixel-8".into()),
+                vendor_class: Some("android-dhcp-14".into()),
+                requested_ip: Some(Ipv4Addr::new(192, 168, 1, 77)),
+            })),
+        ),
     ]
 }
 
 #[cfg(feature = "pcap-backend")]
 pub use backend::{list_interfaces, InterfaceInfo, PcapSource};
 
-/// Live capture over Npcap/libpcap, parsing each frame into a [`CapturedPacket`].
+/// Live and file capture over Npcap / libpcap, parsing each frame with [`crate::Parser`]
 #[cfg(feature = "pcap-backend")]
 mod backend {
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    use std::net::IpAddr;
+    use std::path::Path;
 
     use chrono::{TimeZone, Utc};
-    use etherparse::{NetSlice, SlicedPacket, TransportSlice};
-    use pcap::{Active, Capture, Device};
+    use pcap::{Activated, Capture, Device, Linktype};
 
     use super::{CaptureError, CaptureResult, PacketSource};
-    use crate::model::{CapturedPacket, Direction, Endpoint, Protocol};
+    use crate::parse::{LocalAddr, LocalNet, Parser};
 
-    /// A capture interface and the addresses bound to it.
+    /// A capture interface and the addresses bound to it
     pub struct InterfaceInfo {
         /// Backend device name, e.g. `\Device\NPF_{...}`
         pub name: String,
@@ -166,9 +278,12 @@ mod backend {
         pub addresses: Vec<IpAddr>,
     }
 
-    /// List the capture interfaces the backend can see.
+    /// List the capture interfaces the backend can see
+    ///
+    /// # Errors
+    /// Fails if Npcap / libpcap cannot enumerate devices.
     pub fn list_interfaces() -> Result<Vec<InterfaceInfo>, CaptureError> {
-        let devices = Device::list().map_err(|e| CaptureError::Backend(e.to_string()))?;
+        let devices = Device::list().map_err(backend_err)?;
         Ok(devices
             .into_iter()
             .map(|d| InterfaceInfo {
@@ -179,103 +294,64 @@ mod backend {
             .collect())
     }
 
-    /// A live packet source reading from one interface.
+    /// A packet source reading one interface or one capture file
     pub struct PcapSource {
-        cap: Capture<Active>,
+        /// Open capture handle, live or offline
+        cap: Capture<dyn Activated>,
+        /// Interface name or file path
         name: String,
-        local_ips: Vec<IpAddr>,
+        /// Frame parser, owns the TLS reassembly state
+        parser: Parser,
     }
 
     impl PcapSource {
-        /// Open `interface` for capture in immediate mode (packets delivered as they
-        /// arrive). Not promiscuous: we only want this machine's traffic and the
-        /// broadcasts every device already sends.
+        /// Open `interface` for live capture
+        ///
+        /// Immediate mode delivers packets as they arrive. Not promiscuous, we only want this
+        /// machine's traffic and the broadcasts every device already sends.
+        ///
+        /// # Errors
+        /// Fails if the interface cannot be opened (missing Npcap, no admin rights) or is not
+        /// an Ethernet link.
         pub fn open(interface: &str) -> Result<Self, CaptureError> {
-            let local_ips = local_addresses(interface);
+            let local = local_net(interface);
             let cap = Capture::from_device(interface)
-                .map_err(|e| CaptureError::Backend(e.to_string()))?
+                .map_err(backend_err)?
                 .immediate_mode(true)
                 .promisc(false)
                 .snaplen(65_535)
                 .timeout(1_000)
                 .open()
-                .map_err(|e| CaptureError::Backend(e.to_string()))?;
+                .map_err(backend_err)?;
+            Self::from_capture(cap.into(), interface.to_string(), local)
+        }
+
+        /// Replay a .pcap or .pcapng file, classifying direction against `local`
+        ///
+        /// # Errors
+        /// Fails if the file cannot be read or does not hold Ethernet frames.
+        pub fn open_file(path: &Path, local: LocalNet) -> Result<Self, CaptureError> {
+            let cap = Capture::from_file(path).map_err(backend_err)?;
+            Self::from_capture(cap.into(), path.display().to_string(), local)
+        }
+
+        /// Wrap an open capture, checking it carries Ethernet frames
+        fn from_capture(
+            cap: Capture<dyn Activated>,
+            name: String,
+            local: LocalNet,
+        ) -> Result<Self, CaptureError> {
+            let link = cap.get_datalink();
+            if link != Linktype::ETHERNET {
+                return Err(CaptureError::Backend(format!(
+                    "{name} has link type {}, net_scope reads Ethernet frames only",
+                    link.0
+                )));
+            }
             Ok(Self {
                 cap,
-                name: interface.to_string(),
-                local_ips,
-            })
-        }
-
-        /// Classify a packet's direction relative to this machine.
-        fn direction(&self, src: IpAddr, dst: IpAddr) -> Direction {
-            if dst.is_multicast() || is_broadcast(dst) {
-                return Direction::Broadcast;
-            }
-            match (self.local_ips.contains(&src), self.local_ips.contains(&dst)) {
-                (true, false) => Direction::Outbound,
-                (false, true) => Direction::Inbound,
-                _ => Direction::Local,
-            }
-        }
-
-        /// Parse one raw frame into a summary, or `None` if it is not IP traffic.
-        /// Takes owned header fields so the capture's packet borrow can be released
-        /// before we touch `&self`. Non-IP frames (e.g. ARP) yield `None` here.
-        fn parse(
-            &self,
-            tv_sec: i64,
-            tv_usec: i64,
-            len: u32,
-            data: &[u8],
-        ) -> Option<CapturedPacket> {
-            let timestamp = Utc
-                .timestamp_opt(tv_sec, (tv_usec as u32) * 1_000)
-                .single()?;
-
-            let sliced = SlicedPacket::from_ethernet(data).ok()?;
-            let (src_ip, dst_ip) = match sliced.net? {
-                NetSlice::Ipv4(ip) => {
-                    let h = ip.header();
-                    (
-                        IpAddr::V4(Ipv4Addr::from(h.source())),
-                        IpAddr::V4(Ipv4Addr::from(h.destination())),
-                    )
-                }
-                NetSlice::Ipv6(ip) => {
-                    let h = ip.header();
-                    (
-                        IpAddr::V6(Ipv6Addr::from(h.source())),
-                        IpAddr::V6(Ipv6Addr::from(h.destination())),
-                    )
-                }
-            };
-
-            let (protocol, sport, dport) = match sliced.transport {
-                Some(TransportSlice::Tcp(t)) => (
-                    Protocol::Tcp,
-                    Some(t.source_port()),
-                    Some(t.destination_port()),
-                ),
-                Some(TransportSlice::Udp(u)) => (
-                    Protocol::Udp,
-                    Some(u.source_port()),
-                    Some(u.destination_port()),
-                ),
-                Some(TransportSlice::Icmpv4(_)) | Some(TransportSlice::Icmpv6(_)) => {
-                    (Protocol::Icmp, None, None)
-                }
-                None => (Protocol::Other(0), None, None),
-            };
-
-            Some(CapturedPacket {
-                timestamp,
-                src: Endpoint::new(src_ip, sport),
-                dst: Endpoint::new(dst_ip, dport),
-                protocol,
-                length: len,
-                direction: self.direction(src_ip, dst_ip),
-                hostname: None,
+                name,
+                parser: Parser::new(local),
             })
         }
     }
@@ -286,41 +362,51 @@ mod backend {
         }
 
         fn next_packet(&mut self) -> Option<CaptureResult> {
-            // Loop past read timeouts and non-IP frames so the caller only sees packets
+            // Loop past read timeouts and frames the parser skips, so callers only see packets
             loop {
-                // Copy the fields we need, then drop the packet so its borrow of
-                // self.cap ends before parse() borrows &self.
-                let (tv_sec, tv_usec, len, data) = match self.cap.next_packet() {
-                    Ok(packet) => (
-                        packet.header.ts.tv_sec as i64,
-                        packet.header.ts.tv_usec as i64,
-                        packet.header.len,
-                        packet.data.to_vec(),
-                    ),
+                let packet = match self.cap.next_packet() {
+                    Ok(p) => p,
                     Err(pcap::Error::TimeoutExpired) => continue,
-                    Err(e) => return Some(Err(CaptureError::Backend(e.to_string()))),
+                    Err(pcap::Error::NoMorePackets) => return None,
+                    Err(e) => return Some(Err(backend_err(e))),
                 };
-                if let Some(parsed) = self.parse(tv_sec, tv_usec, len, &data) {
+                let tv = packet.header.ts;
+                let Some(ts) = Utc
+                    .timestamp_opt(tv.tv_sec as i64, (tv.tv_usec as u32).saturating_mul(1_000))
+                    .single()
+                else {
+                    continue;
+                };
+                if let Some(parsed) = self.parser.parse_frame(ts, packet.header.len, packet.data) {
                     return Some(Ok(parsed));
                 }
             }
         }
     }
 
-    /// Addresses bound to `interface`, used to decide packet direction.
-    fn local_addresses(interface: &str) -> Vec<IpAddr> {
-        Device::list()
+    /// Addresses and netmasks bound to `interface`, used to decide packet direction
+    fn local_net(interface: &str) -> LocalNet {
+        let addrs = Device::list()
             .ok()
             .into_iter()
             .flatten()
             .find(|d| d.name == interface)
-            .map(|d| d.addresses.into_iter().map(|a| a.addr).collect())
-            .unwrap_or_default()
+            .map(|d| {
+                d.addresses
+                    .into_iter()
+                    .map(|a| LocalAddr {
+                        ip: a.addr,
+                        netmask: a.netmask,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        LocalNet::new(addrs)
     }
 
-    /// True for the limited IPv4 broadcast address.
-    fn is_broadcast(ip: IpAddr) -> bool {
-        matches!(ip, IpAddr::V4(v4) if v4 == Ipv4Addr::BROADCAST)
+    /// Wrap a pcap error
+    fn backend_err(e: pcap::Error) -> CaptureError {
+        CaptureError::Backend(e.to_string())
     }
 }
 
@@ -333,10 +419,10 @@ mod tests {
         let mut src = MockSource::new(Duration::ZERO);
         let mut count = 0;
         while let Some(item) = src.next_packet() {
-            assert!(item.is_ok());
+            assert!(item.unwrap().observation.is_some());
             count += 1;
         }
-        assert_eq!(count, 6);
+        assert_eq!(count, 8);
         assert!(src.next_packet().is_none());
     }
 }

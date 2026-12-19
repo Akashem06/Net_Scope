@@ -1,3 +1,10 @@
+# @file   Cargo.toml
+#
+#  @brief  net_scope workspace manifest
+#
+#  @date   2026-12-16
+#  @author Aryan Kashem
+
 [workspace]
 resolver = "2"
 members = [
