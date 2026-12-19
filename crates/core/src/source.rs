@@ -13,7 +13,7 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use thiserror::Error;
@@ -44,6 +44,11 @@ pub trait PacketSource {
 
     /// Block until the next packet, or `None` when the stream ends
     fn next_packet(&mut self) -> Option<CaptureResult>;
+
+    /// End the stream once `deadline` passes, even if no packets arrive
+    ///
+    /// Ignored by sources that do not support it, like the mock stream.
+    fn set_deadline(&mut self, _deadline: Instant) {}
 }
 
 /// A synthetic source that replays a small, realistic packet sequence on a delay
@@ -101,7 +106,6 @@ fn canned(
         length,
         direction,
         src_mac: Some(src_mac),
-        hostname: None,
         observation,
     }
 }
@@ -261,6 +265,7 @@ pub use backend::{list_interfaces, InterfaceInfo, PcapSource};
 mod backend {
     use std::net::IpAddr;
     use std::path::Path;
+    use std::time::Instant;
 
     use chrono::{TimeZone, Utc};
     use pcap::{Activated, Capture, Device, Linktype};
@@ -302,6 +307,8 @@ mod backend {
         name: String,
         /// Frame parser, owns the TLS reassembly state
         parser: Parser,
+        /// When to end the stream, checked between reads
+        deadline: Option<Instant>,
     }
 
     impl PcapSource {
@@ -352,6 +359,7 @@ mod backend {
                 cap,
                 name,
                 parser: Parser::new(local),
+                deadline: None,
             })
         }
     }
@@ -364,6 +372,10 @@ mod backend {
         fn next_packet(&mut self) -> Option<CaptureResult> {
             // Loop past read timeouts and frames the parser skips, so callers only see packets
             loop {
+                // Reads time out every second, so a silent network still reaches this
+                if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                    return None;
+                }
                 let packet = match self.cap.next_packet() {
                     Ok(p) => p,
                     Err(pcap::Error::TimeoutExpired) => continue,
@@ -381,6 +393,10 @@ mod backend {
                     return Some(Ok(parsed));
                 }
             }
+        }
+
+        fn set_deadline(&mut self, deadline: Instant) {
+            self.deadline = Some(deadline);
         }
     }
 

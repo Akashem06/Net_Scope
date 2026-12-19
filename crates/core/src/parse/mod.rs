@@ -190,7 +190,6 @@ impl Parser {
             length: len,
             direction: self.local.direction(src_ip, dst_ip, dst_mac),
             src_mac,
-            hostname: None,
             observation,
         })
     }
@@ -213,7 +212,6 @@ impl Parser {
             length: len,
             direction: self.local.direction(s, d, dst_mac),
             src_mac,
-            hostname: None,
             observation: Some(Observation::Arp(*arp)),
         })
     }

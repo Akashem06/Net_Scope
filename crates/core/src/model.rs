@@ -27,6 +27,14 @@ impl MacAddr {
     pub fn is_group(&self) -> bool {
         self.0[0] & 0x01 != 0
     }
+
+    /// True for self-assigned MACs (U/L bit set in the first octet)
+    ///
+    /// Phones pick a random one per network to resist tracking, and VMs use them too. They
+    /// carry no vendor information.
+    pub fn is_locally_administered(&self) -> bool {
+        self.0[0] & 0x02 != 0
+    }
 }
 
 impl fmt::Display for MacAddr {
@@ -41,7 +49,7 @@ impl fmt::Display for MacAddr {
 }
 
 /// Transport or link protocol of a captured packet
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Protocol {
     /// Transmission Control Protocol (IP protocol 6)
     Tcp,
@@ -133,8 +141,6 @@ pub struct CapturedPacket {
     pub direction: Direction,
     /// Source hardware address from the Ethernet header
     pub src_mac: Option<MacAddr>,
-    /// Hostname for the remote end, filled in by the state layer from DNS and SNI
-    pub hostname: Option<String>,
     /// Protocol-level facts parsed from the payload, when the packet carried any
     pub observation: Option<Observation>,
 }
@@ -303,14 +309,18 @@ pub enum DeviceKind {
 /// A device observed on the local network (the census view)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Device {
-    /// Observed IP address
-    pub ip: IpAddr,
-    /// Hardware address, when seen (from ARP or the local segment)
-    pub mac: Option<MacAddr>,
-    /// Name the device announced, e.g. via mDNS or SSDP
+    /// Hardware address, the identity of the device on this network
+    pub mac: MacAddr,
+    /// IPv4 and IPv6 addresses seen in use, may be empty before a lease is granted
+    pub ips: Vec<IpAddr>,
+    /// Name the device announced over DHCP or mDNS
     pub hostname: Option<String>,
-    /// Vendor resolved from the MAC OUI prefix
+    /// Vendor resolved from the MAC prefix, `None` for random MACs
     pub vendor: Option<String>,
+    /// DHCP vendor class, hints at the OS
+    pub vendor_class: Option<String>,
+    /// mDNS and SSDP service types the device offers
+    pub services: Vec<String>,
     /// Guessed category
     pub kind: DeviceKind,
     /// First time net_scope saw this device
@@ -319,13 +329,26 @@ pub struct Device {
     pub last_seen: DateTime<Utc>,
 }
 
+/// Where a flow's hostname came from
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NameSource {
+    /// TLS ClientHello of this exact connection
+    Sni,
+    /// Earlier DNS answer for the remote address, may name another site on a shared address
+    Dns,
+}
+
 /// An aggregated conversation between this machine and a remote endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Flow {
+    /// This machine's end of the conversation
+    pub local: Endpoint,
     /// The remote end of the conversation
     pub remote: Endpoint,
-    /// Hostname for the remote, when resolved
+    /// Hostname for the remote, when known
     pub hostname: Option<String>,
+    /// How the hostname was learned
+    pub name_source: Option<NameSource>,
     /// Transport protocol
     pub protocol: Protocol,
     /// Bytes sent from this machine

@@ -16,12 +16,15 @@
 pub mod model;
 pub mod parse;
 pub mod source;
+pub mod state;
 
 pub use model::{
     ArpInfo, ArpOp, CapturedPacket, Device, DeviceKind, DhcpInfo, DhcpMsgType, Direction,
-    DnsMessage, DnsRecord, Endpoint, Flow, MacAddr, Observation, Protocol, RecordData, SsdpInfo,
+    DnsMessage, DnsRecord, Endpoint, Flow, MacAddr, NameSource, Observation, Protocol, RecordData,
+    SsdpInfo,
 };
 pub use parse::{LocalAddr, LocalNet, Parser};
 #[cfg(feature = "pcap-backend")]
 pub use source::{list_interfaces, InterfaceInfo, PcapSource};
 pub use source::{CaptureError, CaptureResult, MockSource, PacketSource};
+pub use state::NetState;

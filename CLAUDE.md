@@ -40,8 +40,9 @@ packet source (trait)  ->  parse  ->  state (devices, flows)  ->  clients
 ## Workspace layout
 
 ```
-crates/core/   model (CapturedPacket, Observation, Device, Flow), PacketSource, parse/, state [next]
-crates/cli/    `netscope` binary: capture (live, --file, --mock), interfaces
+crates/core/   model (CapturedPacket, Observation, Device, Flow), PacketSource, parse/, state/ (NetState)
+crates/cli/    `netscope` binary: capture, devices, flows (live, --file, --mock), interfaces
+tools/         gen_oui.py, regenerates the bundled MAC vendor table
 apps/desktop/  Tauri v2 + SvelteKit (static adapter) + TypeScript        [later]
 data/          local capture history and .pcap files - gitignored
 ```

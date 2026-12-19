@@ -17,11 +17,15 @@ cargo test --workspace
 ```
 cargo run -p cli -- interfaces                       # find your Wi-Fi / Ethernet adapter
 cargo run -p cli -- capture --interface "\Device\NPF_{...}"
+cargo run -p cli -- devices --interface "\Device\NPF_{...}" --seconds 60
+cargo run -p cli -- flows --interface "\Device\NPF_{...}" --seconds 30
 cargo run -p cli -- capture --file x.pcap --local 192.168.1.30
 ```
 
 Live capture and replay need Npcap and the Npcap SDK (see `CLAUDE.md`). Each packet prints
 with what was parsed from it, ARP, DNS / mDNS, DHCP, SSDP or the TLS SNI hostname.
 
+- [Wireshark manuf list](https://www.wireshark.org/download/automated/data/manuf), source of the
+  bundled vendor table (`tools/gen_oui.py`)
 - [Wireshark sample captures](https://wiki.wireshark.org/SampleCaptures), for `--file`
 - RFC 1035 (DNS), RFC 6762 (mDNS), RFC 2131 / 2132 (DHCP), RFC 6066 section 3 (SNI), RFC 826 (ARP)

@@ -1,7 +1,7 @@
 /************************************************************************************************
  * @file   main.rs
  *
- * @brief  netscope CLI, live capture, file replay and interface listing
+ * @brief  netscope CLI, packet capture, device census and flow listing
  *
  * @date   2026-12-16
  * @author Aryan Kashem
@@ -11,13 +11,16 @@
 
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use netscope_core::{
-    ArpOp, CapturedPacket, DnsMessage, DnsRecord, MockSource, Observation, PacketSource, RecordData,
+    ArpOp, CapturedPacket, DeviceKind, DnsMessage, DnsRecord, MockSource, NameSource, NetState,
+    Observation, PacketSource, RecordData,
 };
+#[cfg(feature = "pcap-backend")]
+use netscope_core::{LocalNet, PcapSource};
 
 /// Max DNS records shown on one line
 const MAX_RECORDS_SHOWN: usize = 4;
@@ -39,86 +42,119 @@ struct Cli {
 enum Command {
     /// Capture packets and print them live
     Capture {
-        /// Use the built-in mock stream instead of a live interface
-        #[arg(long, conflicts_with_all = ["interface", "file"])]
-        mock: bool,
-        /// Interface to capture on (see `netscope interfaces`)
-        #[arg(long, conflicts_with = "file")]
-        interface: Option<String>,
-        /// Replay a .pcap / .pcapng file instead of capturing live
-        #[arg(long)]
-        file: Option<PathBuf>,
-        /// This machine's address in the replayed file, for in / out direction (repeatable)
-        #[arg(long = "local", requires = "file")]
-        local: Vec<IpAddr>,
+        /// Packet source options
+        #[command(flatten)]
+        source: SourceArgs,
         /// Stop after this many packets
         #[arg(long)]
         count: Option<usize>,
-        /// Milliseconds between mock packets
-        #[arg(long, default_value_t = 400)]
-        delay_ms: u64,
+    },
+    /// Listen for a while, then list devices heard on the LAN
+    Devices {
+        /// Packet source options
+        #[command(flatten)]
+        source: SourceArgs,
+        /// Seconds to listen on a live interface
+        #[arg(long, default_value_t = 60)]
+        seconds: u64,
+    },
+    /// Listen for a while, then list this machine's connections by traffic
+    Flows {
+        /// Packet source options
+        #[command(flatten)]
+        source: SourceArgs,
+        /// Seconds to listen on a live interface
+        #[arg(long, default_value_t = 30)]
+        seconds: u64,
+        /// Max flows to show
+        #[arg(long, default_value_t = 25)]
+        top: usize,
     },
     /// List capture interfaces
     Interfaces,
 }
 
-/// Where packets come from
+/// Options choosing where packets come from
+#[derive(Args)]
 #[cfg_attr(not(feature = "pcap-backend"), allow(dead_code))]
-enum SourceKind {
-    /// Built-in canned stream
-    Mock(Duration),
-    /// Live interface by name
-    Live(String),
-    /// Capture file plus this machine's addresses in it
-    File(PathBuf, Vec<IpAddr>),
+struct SourceArgs {
+    /// Use the built-in mock stream instead of a live interface
+    #[arg(long, conflicts_with_all = ["interface", "file"])]
+    mock: bool,
+    /// Interface to capture on (see `netscope interfaces`)
+    #[arg(long, conflicts_with = "file")]
+    interface: Option<String>,
+    /// Replay a .pcap / .pcapng file instead of capturing live
+    #[arg(long)]
+    file: Option<PathBuf>,
+    /// This machine's address in the replayed file, for in / out direction (repeatable)
+    #[arg(long = "local", requires = "file")]
+    local: Vec<IpAddr>,
+    /// Milliseconds between mock packets
+    #[arg(long, default_value_t = 400)]
+    delay_ms: u64,
+}
+
+impl SourceArgs {
+    /// Open the chosen source
+    fn open(self) -> Result<Box<dyn PacketSource>> {
+        if self.mock {
+            let delay = Duration::from_millis(self.delay_ms);
+            return Ok(Box::new(MockSource::new(delay)));
+        }
+        if self.interface.is_none() && self.file.is_none() {
+            anyhow::bail!(
+                "pick a source, --interface <name> (see `netscope interfaces`), --file or --mock"
+            );
+        }
+        self.open_pcap()
+    }
+
+    /// Open a live interface or capture file
+    #[cfg(feature = "pcap-backend")]
+    fn open_pcap(self) -> Result<Box<dyn PacketSource>> {
+        let source = match self.file {
+            Some(path) => PcapSource::open_file(&path, LocalNet::from_ips(self.local))?,
+            None => PcapSource::open(&self.interface.unwrap_or_default())?,
+        };
+        Ok(Box::new(source))
+    }
+
+    /// Placeholder when built without the capture backend
+    #[cfg(not(feature = "pcap-backend"))]
+    fn open_pcap(self) -> Result<Box<dyn PacketSource>> {
+        anyhow::bail!(
+            "live capture and file replay need the pcap-backend feature, built without it. \
+             Rebuild with it enabled, or run with --mock."
+        )
+    }
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
-    match cli.command {
-        Command::Capture {
-            mock,
-            interface,
-            file,
-            local,
-            count,
-            delay_ms,
+    match Cli::parse().command {
+        Command::Capture { source, count } => run_capture(source.open()?, count),
+        Command::Devices { source, seconds } => {
+            print_devices(&observe(source, seconds)?);
+            Ok(())
+        }
+        Command::Flows {
+            source,
+            seconds,
+            top,
         } => {
-            let kind = match (mock, interface, file) {
-                (true, _, _) => SourceKind::Mock(Duration::from_millis(delay_ms)),
-                (_, _, Some(path)) => SourceKind::File(path, local),
-                (_, Some(name), None) => SourceKind::Live(name),
-                (false, None, None) => anyhow::bail!(
-                    "pick a source, --interface <name> (see `netscope interfaces`), --file or --mock"
-                ),
-            };
-            run_capture(kind, count)
+            let file_without_local = source.file.is_some() && source.local.is_empty();
+            print_flows(&observe(source, seconds)?, top);
+            if file_without_local {
+                println!("pass --local <this machine's address> to see flows from a file");
+            }
+            Ok(())
         }
         Command::Interfaces => list_interfaces(),
     }
 }
 
-/// Open the chosen source and stream packets to the terminal
-fn run_capture(kind: SourceKind, count: Option<usize>) -> Result<()> {
-    match kind {
-        SourceKind::Mock(delay) => capture_loop(MockSource::new(delay), count),
-        #[cfg(feature = "pcap-backend")]
-        SourceKind::Live(name) => capture_loop(netscope_core::PcapSource::open(&name)?, count),
-        #[cfg(feature = "pcap-backend")]
-        SourceKind::File(path, local) => {
-            let local = netscope_core::LocalNet::from_ips(local);
-            capture_loop(netscope_core::PcapSource::open_file(&path, local)?, count)
-        }
-        #[cfg(not(feature = "pcap-backend"))]
-        SourceKind::Live(_) | SourceKind::File(..) => anyhow::bail!(
-            "live capture and file replay need the pcap-backend feature, built without it. \
-             Rebuild with it enabled, or run with --mock."
-        ),
-    }
-}
-
-/// Drive any source, printing each packet until the count (if any) is reached
-fn capture_loop<S: PacketSource>(mut source: S, count: Option<usize>) -> Result<()> {
+/// Print each packet until the source ends or the count (if any) is reached
+fn run_capture(mut source: Box<dyn PacketSource>, count: Option<usize>) -> Result<()> {
     println!("netscope capture on [{}]", source.name());
     let mut n = 0usize;
     while let Some(item) = source.next_packet() {
@@ -132,12 +168,123 @@ fn capture_loop<S: PacketSource>(mut source: S, count: Option<usize>) -> Result<
     Ok(())
 }
 
+/// Fold a source into network state, stopping a live capture after `seconds`
+fn observe(args: SourceArgs, seconds: u64) -> Result<NetState> {
+    let live = args.interface.is_some();
+    let mut source = args.open()?;
+    if live {
+        eprintln!("listening on [{}] for {seconds}s", source.name());
+        source.set_deadline(Instant::now() + Duration::from_secs(seconds));
+    }
+    let mut state = NetState::default();
+    while let Some(item) = source.next_packet() {
+        state.ingest(&item?);
+    }
+    Ok(state)
+}
+
+/// Print the device census as a table
+fn print_devices(state: &NetState) {
+    let devices = state.devices();
+    println!(
+        "{:<39}  {:<17}  {:<8}  {:<28}  NAME",
+        "ADDRESS", "MAC", "KIND", "VENDOR"
+    );
+    for d in &devices {
+        // IPv4 sorts first, so it is the one shown when a device has both
+        let ip = d.ips.iter().min().map(|ip| ip.to_string());
+        let vendor = match &d.vendor {
+            Some(v) => v.as_str(),
+            None if d.mac.is_locally_administered() => "(private MAC)",
+            None => "-",
+        };
+        println!(
+            "{:<39}  {:<17}  {:<8}  {:<28}  {}",
+            ip.as_deref().unwrap_or("-"),
+            d.mac.to_string(),
+            kind_label(d.kind),
+            fit(vendor, 28),
+            clean(d.hostname.as_deref().unwrap_or("-")),
+        );
+    }
+    println!("{} devices", devices.len());
+}
+
+/// Print the busiest flows as a table
+fn print_flows(state: &NetState, top: usize) {
+    let flows = state.flows();
+    println!(
+        "{:>9}  {:>9}  {:>7}  {:<5}  {:<4}  {:<47}  HOST",
+        "UP", "DOWN", "PACKETS", "LOCAL", "PROT", "REMOTE"
+    );
+    for f in flows.iter().take(top) {
+        let port = f.local.port.map(|p| p.to_string());
+        let source = match f.name_source {
+            Some(NameSource::Sni) => " (sni)",
+            Some(NameSource::Dns) => " (dns)",
+            None => "",
+        };
+        println!(
+            "{:>9}  {:>9}  {:>7}  {:<5}  {:<4}  {:<47}  {}{source}",
+            human_bytes(f.bytes_up),
+            human_bytes(f.bytes_down),
+            f.packets,
+            port.as_deref().unwrap_or("-"),
+            f.protocol.to_string(),
+            f.remote.to_string(),
+            clean(f.hostname.as_deref().unwrap_or("-")),
+        );
+    }
+    println!("{} of {} flows", flows.len().min(top), flows.len());
+}
+
+/// Short table label for a device category
+fn kind_label(kind: DeviceKind) -> &'static str {
+    match kind {
+        DeviceKind::Router => "router",
+        DeviceKind::Computer => "computer",
+        DeviceKind::Phone => "phone",
+        DeviceKind::Printer => "printer",
+        DeviceKind::MediaDevice => "media",
+        DeviceKind::Iot => "iot",
+        DeviceKind::Unknown => "-",
+    }
+}
+
+/// Byte count with a binary unit, `1.5K`
+fn human_bytes(n: u64) -> String {
+    let mut value = n as f64;
+    for unit in ["B", "K", "M"] {
+        if value < 1024.0 {
+            let decimals = usize::from(unit != "B");
+            return format!("{value:.decimals$}{unit}");
+        }
+        value /= 1024.0;
+    }
+    format!("{value:.1}G")
+}
+
+/// Cut text to at most `max` characters
+fn fit(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// Replace control characters in text that came off the network
+///
+/// Any device on the LAN picks its own name. Printed raw, one holding terminal escape codes
+/// could clear the screen or fake output.
+fn clean(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 /// Print one packet as an aligned row, followed by what was parsed from it
 fn print_packet(pkt: &CapturedPacket) {
     let detail = pkt
         .observation
         .as_ref()
-        .map(describe)
+        .map(|obs| clean(&describe(obs)))
         .unwrap_or_else(|| "-".to_string());
     println!(
         "{}  {:<5}  {:<4}  {:<21} -> {:<21}  {:>6}B  {}",
@@ -247,4 +394,22 @@ fn list_interfaces() -> Result<()> {
 #[cfg(not(feature = "pcap-backend"))]
 fn list_interfaces() -> Result<()> {
     anyhow::bail!("interface listing needs the pcap-backend feature, built without it.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_defuses_terminal_escapes() {
+        assert_eq!(clean("tv\x1b[2J\r\n"), "tv?[2J??");
+        assert_eq!(clean("Café-TV"), "Café-TV");
+    }
+
+    #[test]
+    fn human_bytes_picks_unit() {
+        assert_eq!(human_bytes(999), "999B");
+        assert_eq!(human_bytes(1536), "1.5K");
+        assert_eq!(human_bytes(5 << 30), "5.0G");
+    }
 }
