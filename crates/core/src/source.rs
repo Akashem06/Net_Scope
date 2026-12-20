@@ -254,6 +254,16 @@ fn canned_sequence() -> Vec<CapturedPacket> {
                 requested_ip: Some(Ipv4Addr::new(192, 168, 1, 77)),
             })),
         ),
+        // Last, so history can confirm which router the devices above were behind
+        canned(
+            ep(cdn, Some(443)),
+            ep(me, Some(51022)),
+            Protocol::Tcp,
+            1514,
+            Direction::Inbound,
+            router_mac,
+            None,
+        ),
     ]
 }
 
@@ -265,13 +275,16 @@ pub use backend::{list_interfaces, InterfaceInfo, PcapSource};
 mod backend {
     use std::net::IpAddr;
     use std::path::Path;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use chrono::{TimeZone, Utc};
     use pcap::{Activated, Capture, Device, Linktype};
 
     use super::{CaptureError, CaptureResult, PacketSource};
     use crate::parse::{LocalAddr, LocalNet, Parser};
+
+    /// How often a live source re-reads this machine's addresses
+    const REFRESH_LOCAL: Duration = Duration::from_secs(30);
 
     /// A capture interface and the addresses bound to it
     pub struct InterfaceInfo {
@@ -309,6 +322,8 @@ mod backend {
         parser: Parser,
         /// When to end the stream, checked between reads
         deadline: Option<Instant>,
+        /// When to re-read our addresses, `None` for files
+        refresh_at: Option<Instant>,
     }
 
     impl PcapSource {
@@ -330,7 +345,9 @@ mod backend {
                 .timeout(1_000)
                 .open()
                 .map_err(backend_err)?;
-            Self::from_capture(cap.into(), interface.to_string(), local)
+            let mut source = Self::from_capture(cap.into(), interface.to_string(), local)?;
+            source.refresh_at = Some(Instant::now() + REFRESH_LOCAL);
+            Ok(source)
         }
 
         /// Replay a .pcap or .pcapng file, classifying direction against `local`
@@ -340,6 +357,18 @@ mod backend {
         pub fn open_file(path: &Path, local: LocalNet) -> Result<Self, CaptureError> {
             let cap = Capture::from_file(path).map_err(backend_err)?;
             Self::from_capture(cap.into(), path.display().to_string(), local)
+        }
+
+        /// Re-read our addresses when due, they change with the network or a new lease
+        fn refresh_local(&mut self) {
+            if self.refresh_at.is_none_or(|at| Instant::now() < at) {
+                return;
+            }
+            self.refresh_at = Some(Instant::now() + REFRESH_LOCAL);
+            let local = local_net(&self.name);
+            if !local.is_empty() {
+                self.parser.set_local(local);
+            }
         }
 
         /// Wrap an open capture, checking it carries Ethernet frames
@@ -360,6 +389,7 @@ mod backend {
                 name,
                 parser: Parser::new(local),
                 deadline: None,
+                refresh_at: None,
             })
         }
     }
@@ -376,6 +406,7 @@ mod backend {
                 if self.deadline.is_some_and(|d| Instant::now() >= d) {
                     return None;
                 }
+                self.refresh_local();
                 let packet = match self.cap.next_packet() {
                     Ok(p) => p,
                     Err(pcap::Error::TimeoutExpired) => continue,
@@ -435,10 +466,10 @@ mod tests {
         let mut src = MockSource::new(Duration::ZERO);
         let mut count = 0;
         while let Some(item) = src.next_packet() {
-            assert!(item.unwrap().observation.is_some());
+            item.unwrap();
             count += 1;
         }
-        assert_eq!(count, 8);
+        assert_eq!(count, 9);
         assert!(src.next_packet().is_none());
     }
 }

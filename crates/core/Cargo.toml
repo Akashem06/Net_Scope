@@ -20,6 +20,7 @@ chrono = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 etherparse = "0.21"
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 pcap = { version = "2", optional = true }
 

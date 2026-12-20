@@ -9,6 +9,8 @@
 
 //! The `netscope` binary, a thin terminal client over `netscope_core`
 
+mod history;
+
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -21,6 +23,8 @@ use netscope_core::{
 };
 #[cfg(feature = "pcap-backend")]
 use netscope_core::{LocalNet, PcapSource};
+
+use history::DbArgs;
 
 /// Max DNS records shown on one line
 const MAX_RECORDS_SHOWN: usize = 4;
@@ -70,6 +74,55 @@ enum Command {
         #[arg(long, default_value_t = 25)]
         top: usize,
     },
+    /// Record devices and traffic to the history database until Ctrl+C
+    Watch {
+        /// Packet source options
+        #[command(flatten)]
+        source: SourceArgs,
+        /// Database option
+        #[command(flatten)]
+        db: DbArgs,
+    },
+    /// Show recorded devices, top hosts and events
+    History {
+        /// Database option
+        #[command(flatten)]
+        db: DbArgs,
+        /// Network id (see `netscope networks`), the latest one by default
+        #[arg(long)]
+        network: Option<i64>,
+        /// Days of traffic to add up, today included
+        #[arg(long, default_value_t = 7)]
+        days: u16,
+        /// Max hosts to show
+        #[arg(long, default_value_t = 20)]
+        top: usize,
+    },
+    /// List networks in the history
+    Networks {
+        /// Database option
+        #[command(flatten)]
+        db: DbArgs,
+    },
+    /// Mark a network as yours, so its devices are saved too
+    Trust {
+        /// Network id (see `netscope networks`)
+        id: i64,
+        /// Name for the network
+        #[arg(long)]
+        name: Option<String>,
+        /// Database option
+        #[command(flatten)]
+        db: DbArgs,
+    },
+    /// Delete a network and everything recorded on it
+    Forget {
+        /// Network id (see `netscope networks`)
+        id: i64,
+        /// Database option
+        #[command(flatten)]
+        db: DbArgs,
+    },
     /// List capture interfaces
     Interfaces,
 }
@@ -96,6 +149,11 @@ struct SourceArgs {
 }
 
 impl SourceArgs {
+    /// True when capturing from an interface, which never ends on its own
+    fn is_live(&self) -> bool {
+        self.interface.is_some()
+    }
+
     /// Open the chosen source
     fn open(self) -> Result<Box<dyn PacketSource>> {
         if self.mock {
@@ -149,6 +207,16 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Watch { source, db } => history::watch(source, db),
+        Command::History {
+            db,
+            network,
+            days,
+            top,
+        } => history::show(db, network, days, top),
+        Command::Networks { db } => history::networks(db),
+        Command::Trust { id, name, db } => history::trust(db, id, name),
+        Command::Forget { id, db } => history::forget(db, id),
         Command::Interfaces => list_interfaces(),
     }
 }
@@ -170,7 +238,7 @@ fn run_capture(mut source: Box<dyn PacketSource>, count: Option<usize>) -> Resul
 
 /// Fold a source into network state, stopping a live capture after `seconds`
 fn observe(args: SourceArgs, seconds: u64) -> Result<NetState> {
-    let live = args.interface.is_some();
+    let live = args.is_live();
     let mut source = args.open()?;
     if live {
         eprintln!("listening on [{}] for {seconds}s", source.name());

@@ -70,6 +70,11 @@ impl LocalNet {
         )
     }
 
+    /// True if no addresses are known
+    pub fn is_empty(&self) -> bool {
+        self.addrs.is_empty()
+    }
+
     /// True if `ip` belongs to this machine
     pub fn is_local(&self, ip: IpAddr) -> bool {
         self.addrs.iter().any(|a| a.ip == ip)
@@ -126,6 +131,11 @@ impl Parser {
             local,
             tls: TlsReassembler::default(),
         }
+    }
+
+    /// Replace this machine's addresses, after joining another network or a new lease
+    pub fn set_local(&mut self, local: LocalNet) {
+        self.local = local;
     }
 
     /// Parse one Ethernet frame, `None` if it is malformed or neither IP nor ARP

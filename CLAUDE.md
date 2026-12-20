@@ -40,8 +40,8 @@ packet source (trait)  ->  parse  ->  state (devices, flows)  ->  clients
 ## Workspace layout
 
 ```
-crates/core/   model (CapturedPacket, Observation, Device, Flow), PacketSource, parse/, state/ (NetState)
-crates/cli/    `netscope` binary: capture, devices, flows (live, --file, --mock), interfaces
+crates/core/   model (CapturedPacket, Observation, Device, Flow), PacketSource, parse/, state/ (NetState), history/ (SQLite)
+crates/cli/    `netscope` binary: capture, devices, flows, watch, history, networks, trust, forget
 tools/         gen_oui.py, regenerates the bundled MAC vendor table
 apps/desktop/  Tauri v2 + SvelteKit (static adapter) + TypeScript        [later]
 data/          local capture history and .pcap files - gitignored
@@ -55,6 +55,12 @@ behind the `pcap-backend` feature, `etherparse` for Ethernet / ARP / IP / TCP / 
 SNI) are hand-rolled in `crates/core/src/parse/` on a bounds-checked `Reader`, as a
 learning choice, with proptest checks that hostile bytes never panic. Desktop is Tauri + SvelteKit,
 styled from the AKSuite design-system tokens, same as `financial_dashboard`.
+
+## History and privacy
+
+`netscope watch` records to `data/netscope.db` (gitignored, local only). Networks are told
+apart by the router's MAC. Entries expire after 30 days, and other people's devices are
+stored only on networks the user marked with `netscope trust`. Keep both rules in every client.
 
 ## Platform note
 

@@ -19,11 +19,17 @@ cargo run -p cli -- interfaces                       # find your Wi-Fi / Etherne
 cargo run -p cli -- capture --interface "\Device\NPF_{...}"
 cargo run -p cli -- devices --interface "\Device\NPF_{...}" --seconds 60
 cargo run -p cli -- flows --interface "\Device\NPF_{...}" --seconds 30
+cargo run -p cli -- watch --interface "\Device\NPF_{...}"    # record until Ctrl+C
+cargo run -p cli -- trust 1 --name Home              # save devices on your own network
+cargo run -p cli -- history --days 7
 cargo run -p cli -- capture --file x.pcap --local 192.168.1.30
 ```
 
 Live capture and replay need Npcap and the Npcap SDK (see `CLAUDE.md`). Each packet prints
 with what was parsed from it, ARP, DNS / mDNS, DHCP, SSDP or the TLS SNI hostname.
+
+`watch` stores which sites this machine visits in `data/netscope.db`, kept locally for 30 days.
+Other devices are stored only on networks you `trust`. `forget <id>` deletes a network's history.
 
 - [Wireshark manuf list](https://www.wireshark.org/download/automated/data/manuf), source of the
   bundled vendor table (`tools/gen_oui.py`)

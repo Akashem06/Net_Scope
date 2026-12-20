@@ -14,6 +14,7 @@
 
 mod devices;
 mod flows;
+mod gateway;
 mod names;
 mod oui;
 
@@ -25,7 +26,11 @@ use chrono::{DateTime, Utc};
 use crate::model::{CapturedPacket, Device, Flow, Observation};
 use devices::DeviceTable;
 use flows::FlowTable;
+use gateway::GatewayTracker;
 use names::NameCache;
+
+pub use flows::Traffic;
+pub use gateway::Gateway;
 
 /// Everything learned from a packet stream so far
 #[derive(Default)]
@@ -36,6 +41,8 @@ pub struct NetState {
     flows: FlowTable,
     /// Devices on the local segment
     devices: DeviceTable,
+    /// Router we are behind, identifies the network
+    gateway: GatewayTracker,
 }
 
 impl NetState {
@@ -46,11 +53,28 @@ impl NetState {
         }
         self.flows.ingest(pkt, &self.names);
         self.devices.ingest(pkt);
+        self.gateway.ingest(pkt);
     }
 
     /// This machine's flows, most bytes first
     pub fn flows(&self) -> Vec<&Flow> {
         self.flows.by_bytes()
+    }
+
+    /// Collect traffic counted since the previous call, for saving
+    pub fn take_traffic(&mut self) -> Vec<Traffic> {
+        self.flows.take_traffic()
+    }
+
+    /// The router this state was built behind, `None` until internet traffic is seen
+    pub fn gateway(&self) -> Option<Gateway> {
+        self.gateway.current()
+    }
+
+    /// True once this machine has moved to another network. Start a fresh state then, so the
+    /// two networks do not mix
+    pub fn network_changed(&self) -> bool {
+        self.gateway.changed()
     }
 
     /// Devices heard on the LAN, sorted by address

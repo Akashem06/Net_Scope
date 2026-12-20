@@ -22,3 +22,5 @@ pcap-backend = ["netscope_core/pcap-backend"]
 netscope_core = { path = "../core" }
 clap = { workspace = true }
 anyhow = { workspace = true }
+chrono = { workspace = true }
+ctrlc = "3"
