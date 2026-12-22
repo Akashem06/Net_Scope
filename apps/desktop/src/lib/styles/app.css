@@ -1,0 +1,256 @@
+/************************************************************************************************
+ * @file   app.css
+ *
+ * @brief  Fonts and base styles, every value from tokens.css
+ *
+ * @date   2026-12-22
+ * @author Aryan Kashem
+ ************************************************************************************************/
+
+/* Fonts are bundled, loading them from Google would make the app send traffic of its own */
+@font-face {
+  font-family: "Gloock";
+  src: url("../fonts/Gloock-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Spectral";
+  src: url("../fonts/Spectral-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Spectral";
+  src: url("../fonts/Spectral-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Spectral";
+  src: url("../fonts/Spectral-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Spline Sans Mono";
+  src: url("../fonts/SplineSansMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Spline Sans Mono";
+  src: url("../fonts/SplineSansMono-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--step-body);
+  line-height: var(--step-leading-body);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  line-height: var(--step-leading-heading);
+  letter-spacing: var(--step-tracking-heading);
+  margin: 0;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--stroke-line) solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Small mono caps, for kickers, labels and table heads */
+.label {
+  font-family: var(--font-mono);
+  font-size: var(--step-label);
+  letter-spacing: var(--step-tracking-label);
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--step-small);
+}
+
+.soft {
+  color: var(--ink-soft);
+}
+
+.card {
+  background: var(--paper-elev);
+  border: var(--stroke-hairline) solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.btn {
+  font-family: var(--font-mono);
+  font-size: var(--step-label);
+  letter-spacing: var(--step-tracking-label);
+  text-transform: uppercase;
+  background: var(--accent-deep);
+  color: var(--on-accent);
+  border: none;
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+
+.btn:hover {
+  background: var(--accent);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.btn.ghost {
+  background: transparent;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 var(--stroke-hairline) var(--accent);
+}
+
+.btn.ghost:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn.danger {
+  background: transparent;
+  color: var(--fail);
+  box-shadow: inset 0 0 0 var(--stroke-hairline) var(--fail);
+}
+
+.btn.danger:hover,
+.btn.danger.armed {
+  background: var(--fail);
+  color: var(--paper);
+}
+
+.pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: var(--step-label);
+  letter-spacing: var(--step-tracking-label);
+  text-transform: uppercase;
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-1);
+  background: var(--pop-bg);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.pill.good {
+  background: var(--good-fill);
+  color: var(--good);
+}
+
+.pill.warn {
+  background: var(--warn-fill);
+  color: var(--warn);
+}
+
+.pill.neutral {
+  background: var(--neutral-fill);
+  color: var(--neutral);
+}
+
+.pill.info {
+  background: var(--info-fill);
+  color: var(--info);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  font-family: var(--font-mono);
+  font-size: var(--step-label);
+  letter-spacing: var(--step-tracking-label);
+  text-transform: uppercase;
+  font-weight: 400;
+  color: var(--ink-soft);
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  background: var(--paper-elev);
+  border-bottom: var(--stroke-hairline) solid var(--line);
+  position: sticky;
+  top: 0;
+}
+
+td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--stroke-hairline) solid var(--line);
+  vertical-align: top;
+}
+
+th.num,
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+tr.clickable {
+  cursor: pointer;
+}
+
+tr.clickable:hover td {
+  background: var(--accent-fill);
+}
+
+.callout {
+  background: var(--paper-elev);
+  border-left: var(--stroke-line) solid var(--accent);
+  padding: var(--space-2);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.empty {
+  color: var(--ink-soft);
+  font-style: italic;
+  padding: var(--space-4) 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

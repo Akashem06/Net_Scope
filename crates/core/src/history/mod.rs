@@ -16,6 +16,7 @@ use std::path::Path;
 
 use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
+use serde::Serialize;
 use thiserror::Error;
 
 use crate::model::{Device, MacAddr};
@@ -96,7 +97,7 @@ pub enum HistoryError {
 pub type Result<T> = std::result::Result<T, HistoryError>;
 
 /// A network this machine has been on
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Network {
     /// Row id, used to refer to the network
     pub id: i64,
@@ -111,7 +112,7 @@ pub struct Network {
 }
 
 /// A stored device
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DeviceRecord {
     /// Hardware address
     pub mac: String,
@@ -130,7 +131,7 @@ pub struct DeviceRecord {
 }
 
 /// Traffic total for one host
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HostTotal {
     /// Hostname, or the address when no name was seen
     pub host: String,
@@ -141,7 +142,7 @@ pub struct HostTotal {
 }
 
 /// Something worth telling the user about
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Event {
     /// When it happened
     pub ts: DateTime<Utc>,
@@ -150,7 +151,7 @@ pub struct Event {
 }
 
 /// What one save wrote
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Saved {
     /// Network the data was filed under
     pub network: Network,
@@ -176,6 +177,14 @@ impl History {
             std::fs::create_dir_all(dir)?;
         }
         Self::from_connection(Connection::open(path)?)
+    }
+
+    /// Open a database that lives in memory and is gone once dropped, for demos
+    ///
+    /// # Errors
+    /// Fails if SQLite cannot set up the schema.
+    pub fn in_memory() -> Result<Self> {
+        Self::from_connection(Connection::open_in_memory()?)
     }
 
     /// Prepare a fresh connection

@@ -31,7 +31,7 @@ const PHONE: MacAddr = MacAddr([0x3c, 0x28, 0x6d, 0, 0, 1]);
 
 /// An empty in-memory database
 fn history() -> History {
-    History::from_connection(Connection::open_in_memory().unwrap()).unwrap()
+    History::in_memory().unwrap()
 }
 
 /// Now, plus some seconds

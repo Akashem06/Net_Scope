@@ -11,22 +11,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Local, TimeDelta, Utc};
 use clap::Args;
 use netscope_core::history::{Network, KEEP_DAYS, LEARNING_HOURS};
-use netscope_core::{History, NetState};
+use netscope_core::{History, Recorder, Report, Step};
 
 use crate::{clean, fit, human_bytes, SourceArgs};
 
 /// Database used unless --db or NETSCOPE_DB says otherwise
 const DEFAULT_DB: &str = "data/netscope.db";
-/// Time between saves
-const SAVE_EVERY: Duration = Duration::from_secs(5);
-/// How long to wait for packets before checking for a save or Ctrl+C
-const TICK: Duration = Duration::from_secs(1);
 /// Max events shown by `history`
 const EVENTS_SHOWN: usize = 20;
 
@@ -62,14 +57,13 @@ impl DbArgs {
 
 /// Record a source into the history database until it ends or Ctrl+C
 pub fn watch(args: SourceArgs, db: DbArgs) -> Result<()> {
-    let live = args.is_live();
-    if !live && db.db.is_none() {
+    if !args.is_live() && db.db.is_none() {
         bail!(
             "pass --db when recording from --mock or --file, to keep it out of your real history"
         );
     }
     let mut source = args.open()?;
-    let mut recorder = Recorder::new(History::open(db.path())?);
+    let mut recorder = Recorder::open(db.path())?;
     ctrlc::set_handler(|| STOP.store(true, Ordering::Relaxed)).context("cannot catch Ctrl+C")?;
     println!(
         "recording [{}] to {}, Ctrl+C to stop",
@@ -77,85 +71,32 @@ pub fn watch(args: SourceArgs, db: DbArgs) -> Result<()> {
         db.path().display()
     );
 
-    let mut save_at = Instant::now() + SAVE_EVERY;
-    let outcome = loop {
-        if STOP.load(Ordering::Relaxed) {
-            break Ok(());
-        }
-        if Instant::now() >= save_at {
-            recorder.save()?;
-            save_at = Instant::now() + SAVE_EVERY;
-        }
-        // A live source returns None each tick, so saves and Ctrl+C work on a silent network
-        source.set_deadline(Instant::now() + TICK);
-        match source.next_packet() {
-            Some(Ok(pkt)) => {
-                recorder.state.ingest(&pkt);
-                if recorder.state.network_changed() {
-                    recorder.switch_network()?;
-                }
-            }
-            // Still save what we have below
-            Some(Err(e)) => break Err(e),
-            None if live => {}
-            None => break Ok(()),
-        }
-    };
-
-    recorder.save()?;
-    if recorder.network.is_none() {
+    let outcome = recorder.run(source.as_mut(), &STOP, |step| match step {
+        Step::Saved(report) => print_report(report),
+        Step::Switched => println!("network changed"),
+        Step::Tick(_) => {}
+    });
+    if recorder.network().is_none() {
         println!("no internet traffic seen, so the network is unknown and nothing was saved");
     }
     outcome.context("capture stopped")
 }
 
-/// Network state on its way into the database
-struct Recorder {
-    /// Database written to
-    history: History,
-    /// State since joining the current network
-    state: NetState,
-    /// Id of the network already announced to the user
-    network: Option<i64>,
-}
-
-impl Recorder {
-    /// Start with an empty state
-    fn new(history: History) -> Self {
-        Self {
-            history,
-            state: NetState::default(),
-            network: None,
+/// Print the network if it is new to this run, and any events
+fn print_report(report: &Report) {
+    let network = &report.saved.network;
+    if report.joined {
+        println!("on network {}", describe_network(network));
+        if network.trusted_at.is_none() {
+            println!(
+                "saving your traffic only. If this is your network, run \
+                 `netscope trust {} --name Home` to save its devices too",
+                network.id
+            );
         }
     }
-
-    /// Save, then print the network if it is new to this run, and any events
-    fn save(&mut self) -> Result<()> {
-        let Some(saved) = self.history.save(&mut self.state)? else {
-            return Ok(());
-        };
-        if self.network.replace(saved.network.id) != Some(saved.network.id) {
-            println!("on network {}", describe_network(&saved.network));
-            if saved.network.trusted_at.is_none() {
-                println!(
-                    "saving your traffic only. If this is your network, run \
-                     `netscope trust {} --name Home` to save its devices too",
-                    saved.network.id
-                );
-            }
-        }
-        for event in &saved.events {
-            println!("{}  {}", local_time(event.ts), clean(&event.message));
-        }
-        Ok(())
-    }
-
-    /// Save under the old network, then start over for the new one
-    fn switch_network(&mut self) -> Result<()> {
-        self.save()?;
-        self.state = NetState::default();
-        println!("network changed");
-        Ok(())
+    for event in &report.saved.events {
+        println!("{}  {}", local_time(event.ts), clean(&event.message));
     }
 }
 

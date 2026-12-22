@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Source for `npm run tauri icon`, plum accent and paper from the design-system tokens -->
+  <rect width="1024" height="1024" rx="200" fill="#5b4a8a"/>
+  <g fill="none" stroke="#f7f2e9" stroke-width="56" stroke-linecap="round">
+    <path d="M300 700a300 300 0 0 1 0-376"/>
+    <path d="M724 324a300 300 0 0 1 0 376"/>
+    <path d="M396 604a150 150 0 0 1 0-184"/>
+    <path d="M628 420a150 150 0 0 1 0 184"/>
+  </g>
+  <circle cx="512" cy="512" r="56" fill="#f7f2e9"/>
+</svg>

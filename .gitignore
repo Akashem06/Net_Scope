@@ -8,3 +8,4 @@ data/
 node_modules/
 .svelte-kit/
 apps/desktop/build/
+apps/desktop/src-tauri/gen/

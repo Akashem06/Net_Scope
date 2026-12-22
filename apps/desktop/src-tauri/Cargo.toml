@@ -1,0 +1,29 @@
+# @file   Cargo.toml
+#
+#  @brief  Manifest for the net_scope desktop app backend
+#
+#  @date   2026-12-22
+#  @author Aryan Kashem
+
+[package]
+name = "netscope_desktop"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "netscope-desktop"
+path = "src/main.rs"
+
+[features]
+default = ["pcap-backend"]
+# Live capture, needs Npcap. Without it only demo mode works
+pcap-backend = ["netscope_core/pcap-backend"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+netscope_core = { path = "../../../crates/core" }
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+chrono = { workspace = true }

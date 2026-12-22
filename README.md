@@ -31,6 +31,17 @@ with what was parsed from it, ARP, DNS / mDNS, DHCP, SSDP or the TLS SNI hostnam
 `watch` stores which sites this machine visits in `data/netscope.db`, kept locally for 30 days.
 Other devices are stored only on networks you `trust`. `forget <id>` deletes a network's history.
 
+## Desktop app
+
+```
+cd apps/desktop
+npm install
+npm run tauri dev
+```
+
+Live map, devices, traffic and history, on the same `data/netscope.db` as the CLI. Only one of
+them records at a time. Demo mode replays the mock stream into `data/demo.db`.
+
 - [Wireshark manuf list](https://www.wireshark.org/download/automated/data/manuf), source of the
   bundled vendor table (`tools/gen_oui.py`)
 - [Wireshark sample captures](https://wiki.wireshark.org/SampleCaptures), for `--file`

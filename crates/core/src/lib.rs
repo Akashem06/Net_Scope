@@ -16,6 +16,7 @@
 pub mod history;
 pub mod model;
 pub mod parse;
+pub mod recorder;
 pub mod source;
 pub mod state;
 
@@ -26,6 +27,7 @@ pub use model::{
     SsdpInfo,
 };
 pub use parse::{LocalAddr, LocalNet, Parser};
+pub use recorder::{RecordError, Recorder, Report, Step};
 #[cfg(feature = "pcap-backend")]
 pub use source::{list_interfaces, InterfaceInfo, PcapSource};
 pub use source::{CaptureError, CaptureResult, MockSource, PacketSource};

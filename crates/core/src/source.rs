@@ -49,6 +49,11 @@ pub trait PacketSource {
     ///
     /// Ignored by sources that do not support it, like the mock stream.
     fn set_deadline(&mut self, _deadline: Instant) {}
+
+    /// True for a live interface, which never ends on its own
+    fn is_live(&self) -> bool {
+        false
+    }
 }
 
 /// A synthetic source that replays a small, realistic packet sequence on a delay
@@ -428,6 +433,11 @@ mod backend {
 
         fn set_deadline(&mut self, deadline: Instant) {
             self.deadline = Some(deadline);
+        }
+
+        fn is_live(&self) -> bool {
+            // Only live captures re-read their addresses
+            self.refresh_at.is_some()
         }
     }
 

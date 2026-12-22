@@ -40,10 +40,10 @@ packet source (trait)  ->  parse  ->  state (devices, flows)  ->  clients
 ## Workspace layout
 
 ```
-crates/core/   model (CapturedPacket, Observation, Device, Flow), PacketSource, parse/, state/ (NetState), history/ (SQLite)
+crates/core/   model (CapturedPacket, Observation, Device, Flow), PacketSource, parse/, state/ (NetState), history/ (SQLite), recorder (shared capture loop + lock)
 crates/cli/    `netscope` binary: capture, devices, flows, watch, history, networks, trust, forget
 tools/         gen_oui.py, regenerates the bundled MAC vendor table
-apps/desktop/  Tauri v2 + SvelteKit (static adapter) + TypeScript        [later]
+apps/desktop/  Tauri v2 + SvelteKit 3 (static adapter) + TypeScript, src-tauri/ is the Rust backend
 data/          local capture history and .pcap files - gitignored
 ```
 
@@ -61,6 +61,7 @@ styled from the AKSuite design-system tokens, same as `financial_dashboard`.
 `netscope watch` records to `data/netscope.db` (gitignored, local only). Networks are told
 apart by the router's MAC. Entries expire after 30 days, and other people's devices are
 stored only on networks the user marked with `netscope trust`. Keep both rules in every client.
+Clients record through `Recorder`, which holds `data/netscope.db.lock`, so only one records at a time.
 
 ## Platform note
 
@@ -75,6 +76,8 @@ without Npcap, and `netscope capture --mock` still exercises the pipeline.
 - `cargo test --workspace` green before any phase is reported done.
 - `cargo clippy --workspace -- -D warnings` clean.
 - `cargo fmt --all`.
+- Desktop, from `apps/desktop`: `npm run check`, then `npm run tauri dev` to run it. The demo
+  writes `data/demo.db`, never the real history.
 
 ## Owner context
 
